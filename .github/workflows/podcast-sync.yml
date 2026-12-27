@@ -1,0 +1,44 @@
+name: Podcast RSS sync
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: Optional public episode ID (blank = discover)
+        required: false
+        type: string
+      apply:
+        description: Commit validated changes (false = dry run)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 17 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: podcast-rss
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate and sync
+        env:
+          EPISODE: ${{ inputs.episode_id }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          args=()
+          if [[ -n "$EPISODE" ]]; then args+=(--episode "$EPISODE"); fi
+          if [[ "$APPLY" == true ]]; then args+=(--apply); fi
+          python scripts/sync.py "${args[@]}"
+      - name: Commit only feed changes
+        run: |
+          if git diff --quiet -- feed.xml; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add feed.xml
+          git commit -m 'Add validated podcast episodes'
+          git push
